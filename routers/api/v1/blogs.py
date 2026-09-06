@@ -1,7 +1,7 @@
 from typing import Annotated
 from fastapi import APIRouter
 from fastapi import HTTPException, status, Depends
-from sqlalchemy import select, or_
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -25,14 +25,19 @@ async def get_user_blogs(user_id: int, db: Annotated[AsyncSession, Depends(get_d
             detail="User not found",
         )
 
-    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).where(models.Blog.user_id == user_id))
+    result = await db.execute(
+        select(models.Blog)
+        .options(selectinload(models.Blog.author))
+        .where(models.Blog.user_id == user_id)
+        .order_by(models.Blog.date_posted.desc())
+    )
     blogs = result.scalars().all()
     return blogs
 
 # get all blogs
 @router.get("/", response_model=list[BlogResponse])
 async def get_blogs(db: Annotated[AsyncSession, Depends(get_db)]):
-    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)))
+    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).order_by(models.Blog.date_posted.desc()))
     blogs = result.scalars().all()
     return blogs
 
@@ -76,7 +81,9 @@ async def update_blog(blog_id: int, updated_blog: BlogCreate, db: Annotated[Asyn
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blog not found")
 
     if blog.user_id != updated_blog.user_id:
-        user_exists = await db.execute(select(models.User).where(models.User.id == updated_blog.user_id)).scalar_one_or_none()
+        user_exists = await db.scalar(
+            select(models.User).where(models.User.id == updated_blog.user_id)
+        )
 
         if not user_exists:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")

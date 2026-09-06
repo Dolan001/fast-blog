@@ -15,7 +15,7 @@ router = APIRouter()
 @router.get("/", include_in_schema=False, name="home")
 @router.get("/blogs", include_in_schema=False, name="blogs")
 async def home(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
-    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)))
+    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).order_by(models.Blog.date_posted.desc()))
     blogs = result.scalars().all()
     return templates.TemplateResponse(
         request,
@@ -52,7 +52,7 @@ async def user_blogs_page(
             detail="User not found",
         )
 
-    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).where(models.Blog.user_id == user_id))
+    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).where(models.Blog.user_id == user_id).order_by(models.Blog.date_posted.desc()))
     blogs = result.scalars().all()
     return templates.TemplateResponse(
         request,

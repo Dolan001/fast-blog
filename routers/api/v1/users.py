@@ -3,7 +3,6 @@ from fastapi import APIRouter
 from fastapi import HTTPException, status, Depends
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 import models
 from schemas import UserResponse, UserCreate, UserUpdate
@@ -17,7 +16,8 @@ router = APIRouter(
 # get all users
 @router.get("/", response_model=list[UserResponse])
 async def get_users(db: Annotated[AsyncSession, Depends(get_db)]):
-    return await db.scalars(select(models.User)).all()
+    users = await db.scalars(select(models.User))
+    return users.all()
 
 # get user by id
 @router.get("/{user_id}", response_model=UserResponse)
@@ -42,7 +42,7 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
     await db.refresh(new_user)
     return new_user
 
-@router.patch("{user_id}", response_model=UserResponse)
+@router.patch("/{user_id}", response_model=UserResponse)
 async def update_user(
     user_id: int,
     user_update: UserUpdate,
@@ -90,7 +90,7 @@ async def update_user(
     return user
 
 
-@router.delete("{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()

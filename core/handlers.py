@@ -1,13 +1,9 @@
-from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
-from fastapi.responses import JSONResponse
-from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-
-templates = Jinja2Templates(directory="templates")
+from core.templates import templates
 
 
 async def general_http_exception_handler(request: Request, exception: StarletteHTTPException):
