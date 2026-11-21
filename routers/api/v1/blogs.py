@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 import models
 from schemas import BlogCreate, BlogUpdate, BlogResponse
 from core.database import get_db
+from core.auth import CurrentUser
 
 router = APIRouter(
     prefix="/api/v1/blogs",
@@ -43,19 +44,11 @@ async def get_blogs(db: Annotated[AsyncSession, Depends(get_db)]):
 
 # create a new blog
 @router.post("/", response_model=BlogResponse, status_code=status.HTTP_201_CREATED,)
-async def create_post(blog: BlogCreate, db: Annotated[AsyncSession, Depends(get_db)]):
-    result = await db.execute(select(models.User).where(models.User.id == blog.user_id))
-    user = result.scalars().first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
-        )
-
+async def create_post(blog: BlogCreate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     new_blog = models.Blog(
         title=blog.title,
         content=blog.content,
-        user_id=blog.user_id,
+        user_id=current_user.id,
     )
     db.add(new_blog)
     await db.commit()
@@ -73,21 +66,14 @@ async def get_blog(blog_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
 
 # update blog
 @router.put("/{blog_id}", response_model=BlogResponse)
-async def update_blog(blog_id: int, updated_blog: BlogCreate, db: Annotated[AsyncSession, Depends(get_db)]):
+async def update_blog(blog_id: int, updated_blog: BlogCreate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(select(models.Blog).where(models.Blog.id == blog_id))
     blog = result.scalars().first()
 
     if not blog:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blog not found")
 
-    if blog.user_id != updated_blog.user_id:
-        user_exists = await db.scalar(
-            select(models.User).where(models.User.id == updated_blog.user_id)
-        )
-
-        if not user_exists:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
+    if blog.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not authorized to update this blog")
 
     blog.title = updated_blog.title
@@ -99,12 +85,16 @@ async def update_blog(blog_id: int, updated_blog: BlogCreate, db: Annotated[Asyn
 
 # partially update blog
 @router.patch("/{blog_id}", response_model=BlogResponse)
-async def partial_update_blog(blog_id: int, updated_blog: BlogUpdate, db: Annotated[AsyncSession, Depends(get_db)]):
+async def partial_update_blog(blog_id: int, updated_blog: BlogUpdate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(select(models.Blog).where(models.Blog.id == blog_id))
     blog = result.scalars().first()
 
     if not blog:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blog not found")
+
+    if blog.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not authorized to update this blog")
+
 
     updated_data = updated_blog.model_dump(exclude_unset=True)
 
@@ -118,10 +108,14 @@ async def partial_update_blog(blog_id: int, updated_blog: BlogUpdate, db: Annota
 
 # delete blog
 @router.delete("/{blog_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_blog(blog_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+async def delete_blog(blog_id: int, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(select(models.Blog).where(models.Blog.id == blog_id))
     blog = result.scalars().first()
     if not blog:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blog not found")
+
+    if blog.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not authorized to delete this blog")
+
     await db.delete(blog)
     await db.commit()

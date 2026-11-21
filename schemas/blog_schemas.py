@@ -1,13 +1,13 @@
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
-from .user_schemas import UserResponse
+from .user_schemas import UserPublicResponse
 
 class BlogBase(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     content: str = Field(min_length=1, max_length=500)
 
 class BlogCreate(BlogBase):
-    user_id: int
+    pass
 
 
 class BlogUpdate(BaseModel):
@@ -20,4 +20,4 @@ class BlogResponse(BlogBase):
     id: int
     user_id: int
     date_posted: datetime
-    author: UserResponse | None
+    author: UserPublicResponse | None
