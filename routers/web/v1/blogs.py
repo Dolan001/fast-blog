@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from core.database import get_db
 from core.templates import templates
+from core.config import settings
 import models
 
 router = APIRouter()
@@ -14,13 +15,29 @@ router = APIRouter()
 # get all blogs for template
 @router.get("/", include_in_schema=False, name="home")
 @router.get("/blogs", include_in_schema=False, name="blogs")
-async def home(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
-    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).order_by(models.Blog.date_posted.desc()))
+async def home(
+    request: Request, 
+    db: Annotated[AsyncSession, Depends(get_db)],
+    skip: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = settings.data_per_page,
+    ):
+    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).order_by(models.Blog.date_posted.desc()).offset(skip).limit(limit + 1))
     blogs = result.scalars().all()
+
+    has_more = len(blogs) > limit
+
     return templates.TemplateResponse(
         request,
         "home.html",
-        {"blogs": blogs, "title": "Home"},
+        {
+            "messages": "Blogs retrieved successfully",
+            "skip": skip,
+            "limit": limit,
+            "has_more": has_more,
+            "blogs": blogs, 
+            "title": "Home",
+
+        },
     )
 
 # get a single blog for template
@@ -43,6 +60,8 @@ async def user_blogs_page(
     request: Request,
     user_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
+    skip: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = settings.data_per_page,
 ):
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
@@ -52,10 +71,28 @@ async def user_blogs_page(
             detail="User not found",
         )
 
-    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).where(models.Blog.user_id == user_id).order_by(models.Blog.date_posted.desc()))
+    result = await db.execute(
+        select(models.Blog)
+        .options(selectinload(models.Blog.author))
+        .where(models.Blog.user_id == user_id)
+        .order_by(models.Blog.date_posted.desc())
+        .offset(skip).limit(limit + 1)
+    )
     blogs = result.scalars().all()
+
+    has_more = len(blogs) > limit
+
     return templates.TemplateResponse(
         request,
         "user_blogs.html",
-        {"blogs": blogs, "user": user, "title": f"{user.username}'s Blogs"},
+        {
+            "messages": "User Blogs retrieved successfully",
+            "skip": skip,
+            "limit": limit,
+            "has_more": has_more,
+            "blogs": blogs[:limit], 
+            "user": user, 
+            "title": f"{user.username}'s Blogs",
+
+        },
     )

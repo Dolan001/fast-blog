@@ -1,14 +1,15 @@
 from typing import Annotated
 from fastapi import APIRouter
-from fastapi import HTTPException, status, Depends
+from fastapi import HTTPException, status, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import models
-from schemas import BlogCreate, BlogUpdate, BlogResponse
+from schemas import BlogCreate, BlogUpdate, BlogResponse, APIResponse
 from core.database import get_db
 from core.auth import CurrentUser
+from core.config import settings
 
 router = APIRouter(
     prefix="/api/v1/blogs",
@@ -16,31 +17,58 @@ router = APIRouter(
 )
 
 # get all blogs for specific user
-@router.get("/user/{user_id}", response_model=list[BlogResponse])
-async def get_user_blogs(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
-    result = await db.execute(select(models.User).where(models.User.id == user_id))
-    user = result.scalars().first()
+@router.get("/user/{user_id}", response_model=APIResponse[list[BlogResponse]])
+async def get_user_blogs(
+    user_id: int, db: Annotated[AsyncSession, Depends(get_db)],
+    skip: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = settings.data_per_page,
+    ):
+    user_res = await db.execute(select(models.User).where(models.User.id == user_id))
+    user = user_res.scalars().first()
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
 
-    result = await db.execute(
+    blogs_res = await db.execute(
         select(models.Blog)
         .options(selectinload(models.Blog.author))
         .where(models.Blog.user_id == user_id)
         .order_by(models.Blog.date_posted.desc())
+        .offset(skip).limit(limit + 1)
     )
-    blogs = result.scalars().all()
-    return blogs
+    blogs = blogs_res.scalars().all()
+
+    has_more = len(blogs) > limit
+
+    return APIResponse(
+        messages="Blogs retrieved successfully",
+        skip=skip,
+        limit=limit,
+        has_more=has_more,
+        data=blogs,
+    )
 
 # get all blogs
-@router.get("/", response_model=list[BlogResponse])
-async def get_blogs(db: Annotated[AsyncSession, Depends(get_db)]):
-    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).order_by(models.Blog.date_posted.desc()))
+@router.get("/", response_model=APIResponse[list[BlogResponse]])
+async def get_blogs(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    skip: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = settings.data_per_page,
+    ):
+    result = await db.execute(select(models.Blog).options(selectinload(models.Blog.author)).order_by(models.Blog.date_posted.desc()).offset(skip).limit(limit + 1))
     blogs = result.scalars().all()
-    return blogs
+
+    has_more = len(blogs) > limit
+
+    return APIResponse(
+        messages="Blogs retrieved successfully",
+        skip=skip,
+        limit=limit,
+        has_more=has_more,
+        data=blogs,
+    )
 
 # create a new blog
 @router.post("/", response_model=BlogResponse, status_code=status.HTTP_201_CREATED,)
